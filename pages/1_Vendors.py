@@ -34,9 +34,9 @@ rows = list_vendors()
 if rows:
     df = pd.DataFrame([dict(r) for r in rows])
     show = df[
-        ["id", "name", "category", "owner", "latest_tier", "latest_residual", "next_review"]
+        ["number", "name", "category", "owner", "latest_tier", "latest_residual", "next_review"]
     ]
-    st.dataframe(show, use_container_width=True, hide_index=True)
+    st.dataframe(show.rename(columns={"number": "#"}), use_container_width=True, hide_index=True)
 else:
     st.info("No vendors yet.")
 
@@ -45,7 +45,7 @@ if "deleted_vendor" in st.session_state:
 
 if rows:
     with st.expander("Delete a vendor"):
-        options = {f"{r['name']} (#{r['id']})": r for r in rows}
+        options = {f"{r['name']} (#{r['number']})": r for r in rows}
         label = st.selectbox("Vendor to delete", list(options.keys()), index=None,
                              placeholder="Choose a vendor")
         if label:

@@ -207,6 +207,10 @@ def list_vendors() -> List[sqlite3.Row]:
             conn.execute(
                 """
                 SELECT v.*,
+                       -- Display number: 1, 2, 3... in the order vendors were added, with no
+                       -- gaps after a deletion. `id` stays fixed because documents, reviews,
+                       -- assessments and data/documents/<id>/ all point at it.
+                       ROW_NUMBER() OVER (ORDER BY v.id) AS number,
                        (SELECT a.tier FROM assessments a
                         WHERE a.vendor_id = v.id AND a.status = 'completed'
                         ORDER BY a.id DESC LIMIT 1) AS latest_tier,

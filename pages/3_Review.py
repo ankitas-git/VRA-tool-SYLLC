@@ -53,7 +53,7 @@ if not vendors:
     st.warning("Add a vendor first.")
     st.stop()
 
-options = {f"{v['name']} (#{v['id']})": v for v in vendors}
+options = {f"{v['name']} (#{v['number']})": v for v in vendors}
 label = st.selectbox("Vendor", list(options.keys()))
 vendor = options[label]
 vendor_id = vendor["id"]
