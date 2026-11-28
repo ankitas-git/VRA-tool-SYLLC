@@ -44,6 +44,7 @@ To change dependencies, edit `requirements.txt`, then run `devbox run lock` to r
 4. **Assess**: answer the risk questionnaire. The document request list updates from the inherent-risk answers, and the latest review's coverage is shown.
 5. **History**: past assessments, including what evidence was outstanding when each was scored.
 6. **Admin**: maintain the security questionnaire (password-protected).
+7. **Knowledge Base**: SYLLC's own standards and guidance, which the AI review judges vendor evidence against.
 
 ## Configuration
 
@@ -55,6 +56,7 @@ To change dependencies, edit `requirements.txt`, then run `devbox run lock` to r
 | `VRA_REVIEW_MODEL` | Model for the AI review (default `claude-opus-5-5`). |
 | `VRA_REVIEW_EFFORT` | Reasoning effort for the AI review: `low`, `medium`, `high` (default), `xhigh`, `max`. |
 | `VRA_DB_POOL_SIZE` | Maximum pooled database connections per process (default 5). |
+| `VRA_KB_FULL_TEXT_CHARS` | Knowledge base text size up to which every review gets all of it (default 300000). Past it, reviews retrieve passages. |
 
 Behind oauth2-proxy, the questionnaire change log records the signed-in user's email from the `X-Auth-Request-Email` header. Locally it records `admin`.
 
@@ -75,6 +77,21 @@ The security questionnaire is scored the same way as SYLLC's scoring workbook (`
 The default questionnaire uses the workbook's control areas, NIST functions and weights (67 weighted questions, 30.1 points possible). Responses start from the document review (only *Answered* questions are Satisfactory; partial answers earn nothing until an analyst marks them Satisfactory) and can be changed on the Review page. You can also score by hand with no document review. Each review keeps the weights it was scored with, so later weight changes don't rewrite past scores.
 
 The Review page downloads the scored questionnaire as an Excel workbook in the same layout as the scoring workbook, with live `IF` / `SUMIF` formulas, so it recalculates if responses are changed in Excel. Admins can import a questionnaire straight from a workbook in that layout. The formula logic is in `app/questionnaire_scoring.py`.
+
+## SYLLC knowledge base
+
+The **Knowledge Base** page holds SYLLC's own reference material: security standards, contract terms, regulatory guidance and past assessment notes. Anyone can search and download. Uploading, editing and deleting need the admin password.
+
+The AI review judges vendor evidence against it. For example, if a SYLLC standard says SMS codes are not acceptable for administrators, a vendor policy that relies on SMS MFA is marked *Partially answered*, and the result names the SYLLC section that set the bar. Reference material is never counted or quoted as vendor evidence.
+
+How it gets into the review (`app/knowledge.py`):
+
+- **Small knowledge base (the normal case):** while the extracted text is under 300,000 characters (about 75k tokens, `VRA_KB_FULL_TEXT_CHARS`), every review gets all of it as one cached block ahead of the vendor documents. Nothing can be missed by retrieval. This follows Anthropic's advice to skip retrieval for knowledge bases under about 200k tokens.
+- **Large knowledge base:** past that, each batch of 20 questions gets up to 3 passages per question, capped at 40,000 characters per batch, found by keyword search.
+
+Files are stored in Postgres (`kb_files`). The extracted text is split into passages of about 1,500 characters at paragraph boundaries, each labelled with the pages it covers, and indexed with Postgres full-text search (`kb_chunks.tsv`, GIN). Search ranks passages by how many of the query's distinct terms they contain. It finds exact terms like "FIDO2" or "SOC 2" and misses passages that say the same thing in other words.
+
+Next steps if the knowledge base grows past the full-text limit: hybrid search (BM25 plus embeddings, using pgvector and a Voyage key), contextual chunks and reranking.
 
 ## Questionnaire review
 

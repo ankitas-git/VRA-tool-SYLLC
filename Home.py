@@ -48,3 +48,4 @@ st.page_link("pages/3_Review.py", label="Review documents against the questionna
 st.page_link("pages/4_Assess.py", label="Run an assessment", icon="📝")
 st.page_link("pages/5_History.py", label="Assessment history", icon="📂")
 st.page_link("pages/6_Admin.py", label="Admin: edit the security questionnaire", icon="⚙️")
+st.page_link("pages/7_Knowledge_Base.py", label="SYLLC knowledge base", icon="📘")

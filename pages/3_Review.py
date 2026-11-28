@@ -20,6 +20,7 @@ from app.questionnaire_scoring import (
     score_review,
     suggested_response,
 )
+from app import knowledge as kb
 from app.workbook import write_scored_workbook
 from app.documents import DOC_TYPES_BY_ID
 from app.review import (
@@ -102,9 +103,12 @@ with st.expander("Run a new review", expanded=not list_reviews(vendor_id)):
         )
         if method == methods[0]:
             if ai_configured():
+                kb_docs = kb.stats()["documents"]
                 st.caption(
                     f"Uses `{review_model()}`. Documents are sent to the Anthropic API. "
-                    f"{len(questions)} questions are reviewed in batches; expect a few minutes."
+                    f"{len(questions)} questions are reviewed in batches; expect a few minutes. "
+                    + (f"Judged against {kb_docs} SYLLC knowledge base document(s)."
+                       if kb_docs else "The SYLLC knowledge base is empty.")
                 )
             else:
                 st.warning("Set `ANTHROPIC_API_KEY` before starting the app to use the AI review.")
@@ -118,7 +122,8 @@ with st.expander("Run a new review", expanded=not list_reviews(vendor_id)):
             try:
                 if method == methods[0]:
                     results, notes = claude_review(
-                        questions, docs, progress=lambda f, m: bar.progress(f, text=m)
+                        questions, docs, progress=lambda f, m: bar.progress(f, text=m),
+                        reference=kb.review_reference(),
                     )
                     used_method, model = "claude", review_model()
                 else:
@@ -311,6 +316,8 @@ for n, r in enumerate(shown, start=1):
             st.markdown(f"> {e['excerpt']}\n>\n> — *{e['document']}*")
         if r["missing"]:
             st.write(f"**Still needed:** {r['missing']}")
+        if r.get("syllc_reference"):
+            st.caption(f"📘 SYLLC reference: {r['syllc_reference']}")
         if r["follow_up"] and r["status"] != ANSWERED:
             st.write(f"**Ask the vendor:** {r['follow_up']}")
 
@@ -325,6 +332,7 @@ flat = pd.DataFrame(
             "evidence": " || ".join(f"{e['document']}: {e['excerpt']}" for e in r["evidence"]),
             "still_needed": r["missing"],
             "follow_up": r["follow_up"],
+            "syllc_reference": r.get("syllc_reference", ""),
             "response": next(it["response"] for it in items if it["question_id"] == r["question_id"]),
             "weight": next(it["weight"] for it in items if it["question_id"] == r["question_id"]),
         }
