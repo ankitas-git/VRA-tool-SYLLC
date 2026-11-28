@@ -1,0 +1,30 @@
+# One test job, on merge requests and pushes to main only. Images are built on
+# a laptop with scripts/build-push.sh to stay inside the free plan's minutes.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+
+default:
+  interruptible: true
+
+test:
+  image: python:3.13-slim-bookworm
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: vra_test
+    POSTGRES_USER: vra
+    POSTGRES_PASSWORD: vra
+    VRA_TEST_DATABASE_URL: postgresql://vra:vra@postgres:5432/vra_test
+    PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
+  cache:
+    key:
+      files: [requirements-lock.txt]
+    paths: [.cache/pip]
+  script:
+    - pip install --quiet -r requirements-dev.txt
+    - pytest -q
+  rules:
+    - changes: ["**/*.py", "requirements*.txt", ".gitlab-ci.yml", "pytest.ini"]

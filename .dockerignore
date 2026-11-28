@@ -1,0 +1,10 @@
+# Allow list: only what the app needs at runtime reaches the image.
+*
+!Home.py
+!app/
+!pages/
+!.streamlit/config.toml
+!requirements.txt
+!requirements-lock.txt
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,14 @@
+# Shared by local runs and the image. Production-only settings are STREAMLIT_*
+# env vars in the Dockerfile.
+
+[server]
+# Matches MAX_UPLOAD_BYTES in app/documents.py so the uploader shows the real limit.
+maxUploadSize = 25
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Hides the developer menu (rerun, clear cache, settings) from users.
+toolbarMode = "viewer"

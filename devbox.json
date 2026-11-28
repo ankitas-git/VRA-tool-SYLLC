@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.17.5/.schema/devbox.schema.json",
+  "packages": [
+    "python@3.13",
+    "postgresql@18"
+  ],
+  "env": {
+    "DATABASE_URL": "postgresql://vra@localhost:5434/vra",
+    "VRA_TEST_DATABASE_URL": "postgresql://vra@localhost:5434/vra_test",
+    "PGDATA": "$PWD/.devbox/pgdata",
+    "PGHOST": "localhost",
+    "PGPORT": "5434",
+    "PGUSER": "vra",
+    "PGDATABASE": "vra",
+    "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false"
+  },
+  "shell": {
+    "init_hook": [
+      "export PATH=$PWD/.venv/bin:$PATH"
+    ],
+    "scripts": {
+      "setup": [
+        "[ -x .venv/bin/python ] || python -m venv .venv",
+        ".venv/bin/pip install --quiet --upgrade pip",
+        ".venv/bin/pip install --quiet -r requirements-dev.txt",
+        "devbox run db:start",
+        "devbox run db:create",
+        "devbox run migrate"
+      ],
+      "db:start": [
+        "[ -f $PGDATA/PG_VERSION ] || initdb --username=vra --auth=trust --encoding=UTF8",
+        "pg_ctl status >/dev/null 2>&1 || pg_ctl start -o '-p 5434 -k /tmp' -l $PGDATA/postgres.log -w"
+      ],
+      "db:stop": [
+        "pg_ctl stop -w || true"
+      ],
+      "db:create": [
+        "createdb vra 2>/dev/null || true",
+        "createdb vra_test 2>/dev/null || true"
+      ],
+      "db:reset": [
+        "dropdb --if-exists --force vra",
+        "devbox run db:create",
+        "devbox run migrate"
+      ],
+      "migrate": [
+        ".venv/bin/python -m app.migrate"
+      ],
+      "dev": [
+        ".venv/bin/streamlit run Home.py"
+      ],
+      "test": [
+        ".venv/bin/pytest"
+      ],
+      "lock": [
+        "rm -rf .devbox/lockenv",
+        "python -m venv .devbox/lockenv",
+        ".devbox/lockenv/bin/pip install --quiet -r requirements.txt",
+        ".devbox/lockenv/bin/pip freeze --exclude pip > requirements-lock.txt",
+        "rm -rf .devbox/lockenv"
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local tooling
+.devbox/
+.direnv/
+.DS_Store
+
+# Secrets. Production values live in the platform repo's SopsSecret.
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Runtime data. Everything lives in Postgres now; data/ only held the old SQLite file.
+data/
+*.db
+
+# Generated exports and stray downloads in the repo root. The vendor
+# questionnaire that ships with the app lives in questionnaire/.
+/exports/
+/*.xlsx
+/*.docx
+/*full_source*.md
