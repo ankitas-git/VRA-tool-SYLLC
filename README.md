@@ -6,7 +6,7 @@ Runs at https://vra.syllc.net, which is only reachable on the tailnet and sits b
 
 ## Run locally
 
-Needs [devbox](https://www.jetify.com/devbox) (and direnv if you want the env loaded on `cd`). Devbox provides Python 3.13 and Postgres 18 on port 5434.
+Needs [devbox](https://www.jetify.com/devbox) (and direnv if you want the env loaded on `cd`). Devbox provides Python 3.13 and Postgres 18 with pgvector on port 5434.
 
 ```bash
 devbox run setup     # venv, local Postgres, schema and seeded questionnaire
@@ -57,6 +57,9 @@ To change dependencies, edit `requirements.txt`, then run `devbox run lock` to r
 | `VRA_REVIEW_EFFORT` | Reasoning effort for the AI review: `low`, `medium`, `high` (default), `xhigh`, `max`. |
 | `VRA_DB_POOL_SIZE` | Maximum pooled database connections per process (default 5). |
 | `VRA_KB_FULL_TEXT_CHARS` | Knowledge base text size up to which every review gets all of it (default 300000). Past it, reviews retrieve passages. |
+| `VOYAGE_API_KEY` | Turns on meaning-based knowledge base search alongside keywords. Optional. |
+| `VRA_EMBEDDING_MODEL` | Voyage model (default `voyage-4`). Any 4-series model works without re-embedding. |
+| `VRA_KB_MIN_SIMILARITY` | Cosine similarity below which meaning-based matches are dropped (default 0.3). |
 
 Behind oauth2-proxy, the questionnaire change log records the signed-in user's email from the `X-Auth-Request-Email` header. Locally it records `admin`.
 
@@ -89,9 +92,17 @@ How it gets into the review (`app/knowledge.py`):
 - **Small knowledge base (the normal case):** while the extracted text is under 300,000 characters (about 75k tokens, `VRA_KB_FULL_TEXT_CHARS`), every review gets all of it as one cached block ahead of the vendor documents. Nothing can be missed by retrieval. This follows Anthropic's advice to skip retrieval for knowledge bases under about 200k tokens.
 - **Large knowledge base:** past that, each batch of 20 questions gets up to 3 passages per question, capped at 40,000 characters per batch, found by keyword search.
 
-Files are stored in Postgres (`kb_files`). The extracted text is split into passages of about 1,500 characters at paragraph boundaries, each labelled with the pages it covers, and indexed with Postgres full-text search (`kb_chunks.tsv`, GIN). Search ranks passages by how many of the query's distinct terms they contain. It finds exact terms like "FIDO2" or "SOC 2" and misses passages that say the same thing in other words.
+Files are stored in Postgres (`kb_files`). The extracted text is split into passages of about 1,500 characters at paragraph boundaries, each labelled with the pages it covers.
 
-Next steps if the knowledge base grows past the full-text limit: hybrid search (BM25 plus embeddings, using pgvector and a Voyage key), contextual chunks and reranking.
+Search is hybrid when `VOYAGE_API_KEY` is set, and keyword only without it:
+
+- **Keyword:** Postgres full-text search (`kb_chunks.tsv`, GIN), ranked by how many of the query's distinct terms a passage contains. Finds exact terms like "FIDO2" or "SOC 2".
+- **Meaning:** `voyage-4` embeddings at 1,024 dimensions in pgvector (`kb_chunks.embedding`, HNSW, cosine). Finds passages that say the same thing in other words, such as "phishing-resistant MFA" for a passage about FIDO2 keys. Matches below 0.3 cosine similarity (`VRA_KB_MIN_SIMILARITY`) are dropped. That cutoff isn't tuned on SYLLC material yet.
+- The two rankings are merged with reciprocal rank fusion.
+
+Passages are embedded on upload. If Voyage is down, or the key is added later, they stay keyword searchable, and **Embed missing passages** on the Knowledge Base page catches them up. Retrieval embeds a batch's questions in one Voyage call.
+
+Possible next steps: contextual chunks (Claude writes a line of context for each passage before indexing) and a reranker.
 
 ## Questionnaire review
 

@@ -5,7 +5,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-from app import knowledge as kb
+from app import embeddings, knowledge as kb
 from app.auth import current_user, require_admin
 from app.documents import MAX_UPLOAD_BYTES, safe_filename, validate_upload
 
@@ -20,10 +20,21 @@ st.caption(
 stats = kb.stats()
 docs = kb.list_documents()
 full_limit = kb.full_text_limit()
-c1, c2, c3 = st.columns(3)
+mode = kb.search_mode()
+c1, c2, c3, c4 = st.columns(4)
 c1.metric("Documents", stats["documents"])
 c2.metric("Searchable passages", stats["passages"])
 c3.metric(
+    "Search",
+    "Keywords + meaning" if mode == "hybrid" else "Keywords",
+    help=(
+        "Meaning-based search finds passages that say the same thing in other words. "
+        + ("It is on." if mode == "hybrid" else
+           "It is off: it needs VOYAGE_API_KEY." if not embeddings.enabled() else
+           "The key is set, but no passages are embedded yet.")
+    ),
+)
+c4.metric(
     "Sent to each review",
     "Everything" if stats["text_chars"] <= full_limit else "Best matches",
     help=(
@@ -48,10 +59,13 @@ with tab_search:
     if query.strip():
         hits = kb.search(query, limit=15, min_terms=1)
         if not hits:
-            st.info("No passages match. Search looks for the words themselves, so try other terms.")
+            st.info("No passages match." + ("" if mode == "hybrid" else
+                    " Search looks for the words themselves, so try other terms."))
         for h in hits:
             where = f" · {h['location']}" if h["location"] else ""
-            st.markdown(f"**{_md_escape(h['document'])}**{_md_escape(where)}")
+            how = ("keywords and meaning" if h["matched"] and h["similarity"] is not None
+                   else "meaning" if h["similarity"] is not None else "keywords")
+            st.markdown(f"**{_md_escape(h['document'])}**{_md_escape(where)} · *matched by {how}*")
             snippet = _md_escape(kb.headline(query, h["content"]))
             st.markdown(snippet.replace("⟦", "**").replace("⟧", "**"))
             st.divider()
@@ -116,6 +130,9 @@ with tab_manage:
                         st.success(f"{up.name}: {added['passages']} passage(s) indexed.")
                     else:
                         st.warning(f"{up.name}: stored, but no text could be indexed. {added['note']}")
+                    if added["embed_error"]:
+                        st.warning(f"{up.name}: keyword searchable, but embedding failed: "
+                                   f"{added['embed_error']} Use Embed missing passages to retry.")
 
         if docs:
             st.subheader("Edit or delete")
@@ -134,8 +151,18 @@ with tab_manage:
                 st.rerun()
 
             st.subheader("Re-index")
+            missing = stats["passages"] - stats["embedded"]
+            if embeddings.enabled() and missing:
+                st.caption(f"{missing} passage(s) have no embedding, so meaning-based search can't find them.")
+                if st.button(f"Embed missing passages ({missing})"):
+                    with st.spinner("Embedding…"):
+                        done, error = kb.embed_missing()
+                    (st.error if error else st.success)(f"Embedded {done} passage(s). {error}".strip())
             st.caption("Re-extracts and re-splits every stored file. Only needed after the app's indexing changes.")
             if st.button("Re-index all documents"):
                 with st.spinner("Re-indexing…"):
                     done = kb.reindex_all()
-                st.success(f"Re-indexed {done['documents']} document(s) into {done['passages']} passage(s).")
+                st.success(f"Re-indexed {done['documents']} document(s) into {done['passages']} passage(s)"
+                           + (f", {done['embedded']} embedded." if done["embedded"] else "."))
+                if done["embed_error"]:
+                    st.warning(f"Embedding failed: {done['embed_error']}")

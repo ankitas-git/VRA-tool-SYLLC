@@ -2,7 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.17.5/.schema/devbox.schema.json",
   "packages": [
     "python@3.13",
-    "postgresql@18"
+    "postgresql@18",
+    "postgresql18Packages.pgvector@0.8.6"
   ],
   "env": {
     "DATABASE_URL": "postgresql://vra@localhost:5434/vra",

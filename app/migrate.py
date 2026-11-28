@@ -154,6 +154,13 @@ MIGRATIONS: List[str] = [
     );
     CREATE INDEX kb_chunks_tsv_idx ON kb_chunks USING gin (tsv);
     """,
+    # 3: embeddings for meaning-based knowledge base search. In the cluster a CNPG
+    # Database resource creates the extension, since that needs superuser.
+    """
+    CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
+    ALTER TABLE kb_chunks ADD COLUMN embedding vector(1024);
+    CREATE INDEX kb_chunks_embedding_idx ON kb_chunks USING hnsw (embedding vector_cosine_ops);
+    """,
 ]
 
 

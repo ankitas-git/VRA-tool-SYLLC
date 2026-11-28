@@ -10,13 +10,19 @@ How the review uses it (`review_reference`):
 * While the total text is under FULL_TEXT_CHARS, the review sends every
   document whole, cached, so nothing can be missed by retrieval. This is
   Anthropic's advice for knowledge bases under about 200k tokens.
-* Past that, each batch of questions gets the passages keyword search finds
-  for it. The next step at that size is hybrid search (BM25 plus embeddings,
-  with pgvector) and contextual chunks.
+* Past that, each batch of questions gets the passages search finds for it.
 
-Search ranks passages by how many of the query's distinct terms they contain
-(English stemming), then by ts_rank_cd. It finds exact terms well, and misses
-passages that use different words for the same idea.
+Search is hybrid when VOYAGE_API_KEY is set:
+
+* Keyword: Postgres full-text search, ranked by how many of the query's
+  distinct terms a passage contains (English stemming), then ts_rank_cd.
+  Finds exact terms like "FIDO2" or "SOC 2".
+* Meaning: Voyage embeddings in pgvector (HNSW, cosine). Finds passages that
+  say the same thing in other words.
+* The two rankings are merged with reciprocal rank fusion.
+
+Without the key, search is keyword only. Passages uploaded before the key
+existed are embedded with embed_missing, from the Knowledge Base page.
 """
 
 from __future__ import annotations
@@ -24,13 +30,16 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from app import db
+from app import db, embeddings
 from app.extract import extract_text
 from app.review import Reference
+
+log = logging.getLogger(__name__)
 
 CATEGORIES = [
     "Policies & standards",
@@ -49,6 +58,11 @@ CHUNK_CHARS = 1500  # about 250 words
 FULL_TEXT_CHARS = 300_000
 RETRIEVE_PER_QUESTION = 3
 RETRIEVE_MAX_CHARS = 40_000  # per batch of questions, about 10k tokens
+# Reciprocal rank fusion constant, the usual 60.
+RRF_K = 60
+# Cosine similarity below which a meaning-based match is dropped. A starting
+# point, not tuned on SYLLC material yet. VRA_KB_MIN_SIMILARITY overrides it.
+MIN_SIMILARITY = 0.3
 OVERLAP_CHARS = 300  # carry a short trailing paragraph into the next passage
 
 # Question wording that says nothing about the topic. Postgres drops common
@@ -187,7 +201,42 @@ def add_document(
         doc_id = int(row["id"])
         conn.execute("INSERT INTO kb_files (document_id, content) VALUES (%s, %s)", (doc_id, data))
         passages, note = _index(conn, doc_id, original_name, data)
-    return {"id": doc_id, "passages": passages, "note": note}
+    # After the commit, so a Voyage outage never blocks an upload.
+    embedded, embed_error = embed_missing(doc_id)
+    return {"id": doc_id, "passages": passages, "note": note,
+            "embedded": embedded, "embed_error": embed_error}
+
+
+def embed_missing(document_id: Optional[int] = None) -> Tuple[int, str]:
+    """Embed passages that have no embedding yet. Returns (count, error message).
+
+    Best effort: with no VOYAGE_API_KEY it does nothing, and on a Voyage error
+    the passages stay keyword searchable and can be embedded later.
+    """
+    if not embeddings.enabled():
+        return 0, ""
+    query = "SELECT id, content FROM kb_chunks WHERE embedding IS NULL"
+    params: tuple = ()
+    if document_id is not None:
+        query += " AND document_id = %s"
+        params = (document_id,)
+    with db.connect() as conn:
+        rows = conn.execute(query + " ORDER BY id", params).fetchall()
+    done = 0
+    for start in range(0, len(rows), embeddings.BATCH_SIZE):
+        batch = rows[start:start + embeddings.BATCH_SIZE]
+        try:
+            vectors = embeddings.embed([r["content"] for r in batch], "document")
+        except embeddings.EmbeddingError as exc:
+            log.warning("knowledge base embedding failed: %s", exc)
+            return done, str(exc)
+        with db.connect() as conn, conn.cursor() as cur:
+            cur.executemany(
+                "UPDATE kb_chunks SET embedding = %s::vector WHERE id = %s",
+                [(embeddings.to_vector(v), r["id"]) for r, v in zip(batch, vectors)],
+            )
+        done += len(batch)
+    return done, ""
 
 
 def list_documents() -> List[Dict[str, Any]]:
@@ -243,7 +292,8 @@ def reindex_all() -> Dict[str, int]:
             ).fetchone()
             if row:
                 total += _index(conn, doc_id, row["original_name"], bytes(row["content"]))[0]
-    return {"documents": len(ids), "passages": total}
+    embedded, error = embed_missing()
+    return {"documents": len(ids), "passages": total, "embedded": embedded, "embed_error": error}
 
 
 def stats() -> Dict[str, int]:
@@ -251,6 +301,7 @@ def stats() -> Dict[str, int]:
         return conn.execute(
             "SELECT (SELECT COUNT(*) FROM kb_documents) AS documents, "
             "(SELECT COUNT(*) FROM kb_chunks) AS passages, "
+            "(SELECT COUNT(*) FROM kb_chunks WHERE embedding IS NOT NULL) AS embedded, "
             "(SELECT COALESCE(SUM(length(text)), 0) FROM kb_documents) AS text_chars"
         ).fetchone()
 
@@ -268,37 +319,106 @@ def _query_lexemes(conn, text: str) -> List[str]:
     return sorted({lx for lx in row["lexemes"] if re.fullmatch(r"[a-z0-9]+", lx)})
 
 
-def search(query: str, limit: int = 10, min_terms: int = 2) -> List[Dict[str, Any]]:
-    """Passages ranked by how many of the query's distinct terms they contain.
+def _keyword_hits(conn, query: str, limit: int, min_terms: int) -> List[Dict[str, Any]]:
+    """Passages ranked by how many of the query's distinct terms they contain."""
+    lexemes = _query_lexemes(conn, query)
+    if not lexemes:
+        return []
+    return conn.execute(
+        """
+        WITH q AS (SELECT to_tsquery('simple', %(tsq)s) AS query)
+        SELECT c.id, c.document_id, d.original_name AS document, d.category,
+               c.location, c.content, hit.matched, ts_rank_cd(c.tsv, q.query) AS rank
+        FROM kb_chunks c
+        JOIN kb_documents d ON d.id = c.document_id
+        CROSS JOIN q
+        CROSS JOIN LATERAL (
+            SELECT COUNT(*) AS matched
+            FROM unnest(tsvector_to_array(c.tsv)) AS lx
+            WHERE lx = ANY(%(lexemes)s)
+        ) hit
+        WHERE c.tsv @@ q.query AND hit.matched >= %(need)s
+        ORDER BY hit.matched DESC, rank DESC, c.id
+        LIMIT %(limit)s
+        """,
+        {"tsq": " | ".join(lexemes), "lexemes": lexemes,
+         "need": min(min_terms, len(lexemes)), "limit": limit},
+    ).fetchall()
 
-    A passage must match `min_terms` distinct terms (or all of them, for a
-    one-word query). Each hit has document, category, location, content,
-    matched (term count) and rank.
-    """
+
+def _vector_hits(conn, vector: List[float], limit: int) -> List[Dict[str, Any]]:
+    """Passages nearest the query embedding, above MIN_SIMILARITY."""
+    rows = conn.execute(
+        """
+        SELECT c.id, c.document_id, d.original_name AS document, d.category,
+               c.location, c.content, 1 - (c.embedding <=> %(v)s::vector) AS similarity
+        FROM kb_chunks c
+        JOIN kb_documents d ON d.id = c.document_id
+        WHERE c.embedding IS NOT NULL
+        ORDER BY c.embedding <=> %(v)s::vector
+        LIMIT %(limit)s
+        """,
+        {"v": embeddings.to_vector(vector), "limit": limit},
+    ).fetchall()
+    floor = float(os.getenv("VRA_KB_MIN_SIMILARITY", str(MIN_SIMILARITY)))
+    return [r for r in rows if r["similarity"] >= floor]
+
+
+def _has_embeddings(conn) -> bool:
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM kb_chunks WHERE embedding IS NOT NULL) AS e"
+    ).fetchone()["e"]
+
+
+def search_mode() -> str:
+    """'hybrid' when meaning-based search is available, else 'keyword'."""
+    if not embeddings.enabled():
+        return "keyword"
     with db.connect() as conn:
-        lexemes = _query_lexemes(conn, query)
-        if not lexemes:
-            return []
-        need = min(min_terms, len(lexemes))
-        return conn.execute(
-            """
-            WITH q AS (SELECT to_tsquery('simple', %(tsq)s) AS query)
-            SELECT c.id, c.document_id, d.original_name AS document, d.category,
-                   c.location, c.content, hit.matched, ts_rank_cd(c.tsv, q.query) AS rank
-            FROM kb_chunks c
-            JOIN kb_documents d ON d.id = c.document_id
-            CROSS JOIN q
-            CROSS JOIN LATERAL (
-                SELECT COUNT(*) AS matched
-                FROM unnest(tsvector_to_array(c.tsv)) AS lx
-                WHERE lx = ANY(%(lexemes)s)
-            ) hit
-            WHERE c.tsv @@ q.query AND hit.matched >= %(need)s
-            ORDER BY hit.matched DESC, rank DESC, c.id
-            LIMIT %(limit)s
-            """,
-            {"tsq": " | ".join(lexemes), "lexemes": lexemes, "need": need, "limit": limit},
-        ).fetchall()
+        return "hybrid" if _has_embeddings(conn) else "keyword"
+
+
+def _query_vectors(queries: List[str]) -> List[Optional[List[float]]]:
+    """Embeddings for the queries, or Nones when meaning-based search is off or fails."""
+    if not queries or search_mode() != "hybrid":
+        return [None] * len(queries)
+    try:
+        return embeddings.embed(queries, "query")
+    except embeddings.EmbeddingError as exc:
+        log.warning("query embedding failed, using keyword search only: %s", exc)
+        return [None] * len(queries)
+
+
+def search(query: str, limit: int = 10, min_terms: int = 2,
+           query_vector: Optional[List[float]] = None, embed_query: bool = True) -> List[Dict[str, Any]]:
+    """Knowledge base passages for a query, best first.
+
+    Keyword search needs `min_terms` distinct query terms in a passage (or all
+    of them, for a one-word query). When passages have embeddings, meaning-based
+    matches are added and the two rankings are merged with reciprocal rank
+    fusion, so a passage near the top of either list ranks well, and one near
+    the top of both ranks best.
+
+    Each hit has document, category, location, content, matched (keyword
+    terms, 0 if found only by meaning), similarity (None if found only by
+    keywords) and score.
+    """
+    if query_vector is None and embed_query:
+        query_vector = _query_vectors([query])[0]
+    pool = max(limit * 3, 20)
+    with db.connect() as conn:
+        keyword = _keyword_hits(conn, query, pool, min_terms)
+        vector = _vector_hits(conn, query_vector, pool) if query_vector is not None else []
+    merged: Dict[int, Dict[str, Any]] = {}
+    for hits in (keyword, vector):
+        for rank, hit in enumerate(hits):
+            entry = merged.setdefault(hit["id"], {**hit, "matched": 0, "similarity": None, "score": 0.0})
+            entry["score"] += 1.0 / (RRF_K + rank + 1)
+            if "matched" in hit and hit is not entry:
+                entry["matched"] = hit["matched"]
+            if "similarity" in hit:
+                entry["similarity"] = hit["similarity"]
+    return sorted(merged.values(), key=lambda h: (-h["score"], h["id"]))[:limit]
 
 
 def headline(query: str, content: str) -> str:
@@ -329,13 +449,16 @@ def references_for(
     and appears once even if several questions retrieved it. Passages are kept
     in question order until `max_chars` is reached.
     """
+    questions = list(questions)
+    queries = [_question_query(q) for q in questions]
+    vectors = _query_vectors(queries)  # one Voyage call for the whole batch
     passages: List[Dict[str, Any]] = []
     by_chunk: Dict[int, Dict[str, Any]] = {}
     by_question: Dict[int, List[str]] = {}
     used = 0
-    for q in questions:
+    for q, query, vector in zip(questions, queries, vectors):
         refs = []
-        for hit in search(_question_query(q), limit=per_question):
+        for hit in search(query, limit=per_question, query_vector=vector, embed_query=False):
             ref = by_chunk.get(hit["id"])
             if ref is None:
                 if used + len(hit["content"]) > max_chars:

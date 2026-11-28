@@ -27,7 +27,9 @@ def tmp_db(monkeypatch):
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
         conn.execute(f"CREATE SCHEMA {SCHEMA}")
-    monkeypatch.setenv("DATABASE_URL", make_conninfo(url, options=f"-c search_path={SCHEMA}"))
+        # pgvector lives in public, as in the cluster, so it survives the schema reset.
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector SCHEMA public")
+    monkeypatch.setenv("DATABASE_URL", make_conninfo(url, options=f"-c search_path={SCHEMA},public"))
     db.close_pool()
     migrate()
     yield

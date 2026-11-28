@@ -5,6 +5,44 @@
       "last_modified": "2026-11-22T18:15:35Z",
       "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356?lastModified=1795371335&narHash=sha256-oa2P5WZer1A4wuhatl92JyHHEjrrOdIyuvTuI5LUi9Q%3D"
     },
+    "postgresql18Packages.pgvector@0.8.6": {
+      "last_modified": "2026-10-02T22:55:44Z",
+      "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#postgresql18Packages.pgvector",
+      "source": "devbox-search",
+      "version": "0.8.6",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/djyv5j7plpsg00d6h4cvihhgqqcf8gfa-pgvector-0.8.6",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/djyv5j7plpsg00d6h4cvihhgqqcf8gfa-pgvector-0.8.6"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/ymnz055l01xb0nkvbgd9ga1h9690p4zv-pgvector-0.8.6",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/ymnz055l01xb0nkvbgd9ga1h9690p4zv-pgvector-0.8.6"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/nfsiw0xsmb5y4k8hfwijqxiz6qpnfpyd-pgvector-0.8.6",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/nfsiw0xsmb5y4k8hfwijqxiz6qpnfpyd-pgvector-0.8.6"
+        }
+      }
+    },
     "postgresql@18": {
       "last_modified": "2026-10-08T19:21:32Z",
       "plugin_version": "0.0.2",

@@ -11,7 +11,8 @@ default:
 test:
   image: python:3.13-slim-bookworm
   services:
-    - name: postgres:18-alpine
+    # Postgres 18 with pgvector, matching vra-pg in the cluster.
+    - name: pgvector/pgvector:0.8.1-pg18
       alias: postgres
   variables:
     POSTGRES_DB: vra_test
