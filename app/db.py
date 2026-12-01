@@ -557,6 +557,7 @@ def save_review(
     summary: Dict[str, Any],
     notes: Optional[List[str]] = None,
     responses: Optional[Dict[Any, str]] = None,
+    analyst_notes: str = "",
 ) -> int:
     """Save a review. `responses` defaults to the review's suggested responses."""
     from app.questionnaire_scoring import suggested_response
@@ -568,8 +569,8 @@ def save_review(
             """
             INSERT INTO document_reviews
                 (vendor_id, method, model, document_ids_json, results_json, summary_json,
-                 notes_json, responses_json)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                 notes_json, responses_json, analyst_notes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
             (
@@ -581,6 +582,7 @@ def save_review(
                 json.dumps(summary),
                 json.dumps(notes or []),
                 json.dumps({str(k): v for k, v in responses.items()}),
+                (analyst_notes or "").strip(),
             ),
         ).fetchone()
         return int(row["id"])

@@ -29,6 +29,7 @@ from app.review import (
     NOT_REVIEWED,
     PARTIAL,
     STATUSES,
+    MAX_ANALYST_NOTES,
     ReviewError,
     ai_configured,
     claude_review,
@@ -112,6 +113,27 @@ with st.expander("Run a new review", expanded=not list_reviews(vendor_id)):
                 )
             else:
                 st.warning("Set `ANTHROPIC_API_KEY` before starting the app to use the AI review.")
+            previous = next((r["analyst_notes"] for r in list_reviews(vendor_id) if r.get("analyst_notes")), "")
+            analyst_notes = st.text_area(
+                "Notes for the reviewer (optional)",
+                value=previous,
+                max_chars=MAX_ANALYST_NOTES,
+                height=120,
+                key=f"analyst_notes_{vendor_id}",
+                placeholder=(
+                    "e.g. Only their payroll SaaS is in scope, not the consulting arm. "
+                    "On the 3 Nov call they confirmed MFA is enforced for all admins. "
+                    "Questions on physical security don't apply, they're fully remote."
+                ),
+                help=(
+                    "Sent to Claude with every batch and saved with the review. Use it for scope, "
+                    "questions that don't apply, what to look at closely, or facts confirmed outside "
+                    "the documents. Answers based on your notes say so, and are never quoted as evidence."
+                    + (" Prefilled from this vendor's last review." if previous else "")
+                ),
+            )
+        else:
+            analyst_notes = ""
         if st.button("Run review", type="primary"):
             docs = prepare_docs(
                 doc_rows,
@@ -123,7 +145,7 @@ with st.expander("Run a new review", expanded=not list_reviews(vendor_id)):
                 if method == methods[0]:
                     results, notes = claude_review(
                         questions, docs, progress=lambda f, m: bar.progress(f, text=m),
-                        reference=kb.review_reference(),
+                        reference=kb.review_reference(), analyst_notes=analyst_notes,
                     )
                     used_method, model = "claude", review_model()
                 else:
@@ -138,6 +160,7 @@ with st.expander("Run a new review", expanded=not list_reviews(vendor_id)):
                     results,
                     summarize(results),
                     notes,
+                    analyst_notes=analyst_notes,
                 )
                 st.rerun()
             except ReviewError as exc:
@@ -263,6 +286,10 @@ if counts.get(ANSWERED, 0) == summary["total"]:
 else:
     open_n = summary["total"] - counts.get(ANSWERED, 0)
     st.warning(f"{open_n} of {summary['total']} questions are not fully answered by the documents.")
+
+if review.get("analyst_notes"):
+    with st.expander("Analyst notes given to the reviewer"):
+        st.text(review["analyst_notes"])
 
 for note in review["notes"]:
     st.caption(f"ℹ️ {note}")

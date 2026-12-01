@@ -161,6 +161,10 @@ MIGRATIONS: List[str] = [
     ALTER TABLE kb_chunks ADD COLUMN embedding vector(1024);
     CREATE INDEX kb_chunks_embedding_idx ON kb_chunks USING hnsw (embedding vector_cosine_ops);
     """,
+    # 4: the analyst's notes for the AI reviewer, kept with the review they shaped.
+    """
+    ALTER TABLE document_reviews ADD COLUMN analyst_notes text NOT NULL DEFAULT '';
+    """,
 ]
 
 
