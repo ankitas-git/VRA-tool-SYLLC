@@ -1,6 +1,7 @@
-# VRA-tool-SYLLC
+# AI-Automated Vendor Risk Assessments
 
-Local app for automating vendor risk assessments: register vendors, answer inherent-risk and control questions, score residual risk, and track when to reassess.
+A local Streamlit app (backed by Postgres) that automates vendor risk reviews.
+Register vendors, answer inherent-risk and control questions, score residual risk, and get reminders on when to reassess.
 
 ## Run
 
