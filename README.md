@@ -2,8 +2,6 @@
 
 Streamlit app for vendor risk assessments: register vendors, collect their security documents, review them against the SYLLC questionnaire, score residual risk, and track when to reassess.
 
-Runs at https://vra.syllc.net, which is only reachable on the tailnet and sits behind the Entra login (oauth2-proxy). Deployment lives in the platform repo under `k8s-core/vra`.
-
 ## Run locally
 
 Needs [devbox](https://www.jetify.com/devbox) (and direnv if you want the env loaded on `cd`). Devbox provides Python 3.13 and Postgres 18 with pgvector on port 5434.
