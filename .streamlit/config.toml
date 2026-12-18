@@ -1,5 +1,4 @@
-# Shared by local runs and the image. Production-only settings are STREAMLIT_*
-# env vars in the Dockerfile.
+# Production-only settings are STREAMLIT_* env vars in the Dockerfile.
 
 [server]
 # Matches MAX_UPLOAD_BYTES in app/documents.py so the uploader shows the real limit.
@@ -12,3 +11,10 @@ gatherUsageStats = false
 [client]
 # Hides the developer menu (rerun, clear cache, settings) from users.
 toolbarMode = "viewer"
+
+[theme]
+primaryColor = "#113a69"
+backgroundColor = "#fbfcfe"
+secondaryBackgroundColor = "#f2f6fb"
+textColor = "#263445"
+font = "sans serif"

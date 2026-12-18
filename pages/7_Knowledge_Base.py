@@ -8,8 +8,9 @@ import streamlit as st
 from app import embeddings, knowledge as kb
 from app.auth import current_user, require_admin
 from app.documents import MAX_UPLOAD_BYTES, safe_filename, validate_upload
+from app.ui import page_chrome
 
-st.set_page_config(page_title="Knowledge base — VRA-tool-SYLLC", layout="wide")
+page_chrome("Knowledge base")
 st.title("SYLLC knowledge base")
 st.caption(
     "SYLLC's own reference material: security standards, contract terms, regulatory guidance and "

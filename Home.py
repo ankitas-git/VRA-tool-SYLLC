@@ -1,4 +1,4 @@
-"""VRA-tool-SYLLC — vendor risk assessment dashboard."""
+"""VRA, vendor risk assessment dashboard."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ import streamlit as st
 
 from app.db import list_documents, list_vendors, portfolio_rows
 from app.documents import doc_status
+from app.ui import page_chrome
 
-st.set_page_config(page_title="VRA-tool-SYLLC", layout="wide")
+page_chrome("Vendor risk assessments")
 st.title("Vendor Risk Assessments")
-st.caption("SYLLC — intake, score, and track third-party residual risk.")
+st.caption("Intake, scoring and tracking for third-party risk.")
 
 vendors = list_vendors()
 portfolio = portfolio_rows()
@@ -36,7 +37,30 @@ if not portfolio:
     st.info("Add a vendor, then run an assessment. Use the pages in the sidebar.")
 else:
     df = pd.DataFrame(portfolio)
-    st.dataframe(df, width="stretch", hide_index=True)
+    show = df[
+        ["name", "owner", "criticality", "services_in_use", "residual", "tier",
+         "due_date", "created_at"]
+    ].rename(
+        columns={
+            "name": "Vendor",
+            "owner": "Owner",
+            "criticality": "Criticality",
+            "services_in_use": "Services in use",
+            "residual": "Residual / 5",
+            "tier": "Risk",
+            "due_date": "Next review",
+            "created_at": "Last assessment",
+        }
+    )
+    st.dataframe(
+        show,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Residual / 5": st.column_config.NumberColumn(format="%.2f"),
+            "Services in use": st.column_config.TextColumn(width="large"),
+        },
+    )
     counts = df["tier"].value_counts().reindex(
         ["Critical", "High", "Moderate", "Low"]
     ).fillna(0)
@@ -46,6 +70,5 @@ st.page_link("pages/1_Vendors.py", label="Manage vendors", icon="🏢")
 st.page_link("pages/2_Documents.py", label="Upload security documents", icon="📎")
 st.page_link("pages/3_Review.py", label="Review documents against the questionnaire", icon="🔍")
 st.page_link("pages/4_Assess.py", label="Run an assessment", icon="📝")
-st.page_link("pages/5_History.py", label="Assessment history", icon="📂")
 st.page_link("pages/6_Admin.py", label="Admin: edit the security questionnaire", icon="⚙️")
 st.page_link("pages/7_Knowledge_Base.py", label="SYLLC knowledge base", icon="📘")

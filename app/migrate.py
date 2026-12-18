@@ -18,8 +18,7 @@ from app import db
 # Arbitrary, fixed key for pg_advisory_xact_lock.
 _LOCK_KEY = 0x565241  # "VRA"
 
-# JSON columns use `json`, not `jsonb`: they are validated on write and come
-# back byte for byte, so key order in answers and results is preserved.
+# json keeps key order for answers and results.
 MIGRATIONS: List[str] = [
     # 1: initial schema
     """
@@ -154,8 +153,7 @@ MIGRATIONS: List[str] = [
     );
     CREATE INDEX kb_chunks_tsv_idx ON kb_chunks USING gin (tsv);
     """,
-    # 3: embeddings for meaning-based knowledge base search. In the cluster a CNPG
-    # Database resource creates the extension, since that needs superuser.
+    # 3: embeddings for meaning-based knowledge base search. The cluster creates the extension through CNPG.
     """
     CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
     ALTER TABLE kb_chunks ADD COLUMN embedding vector(1024);
@@ -164,6 +162,17 @@ MIGRATIONS: List[str] = [
     # 4: the analyst's notes for the AI reviewer, kept with the review they shaped.
     """
     ALTER TABLE document_reviews ADD COLUMN analyst_notes text NOT NULL DEFAULT '';
+    """,
+    # 5: vendor directory details. Criticality is separate from assessment risk.
+    """
+    ALTER TABLE vendors ADD COLUMN contact_name text NOT NULL DEFAULT '';
+    ALTER TABLE vendors ADD COLUMN contact_email text NOT NULL DEFAULT '';
+    ALTER TABLE vendors ADD COLUMN contact_phone text NOT NULL DEFAULT '';
+    ALTER TABLE vendors ADD COLUMN criticality text NOT NULL DEFAULT '';
+    ALTER TABLE vendors ADD COLUMN services_in_use text NOT NULL DEFAULT '';
+    ALTER TABLE vendors ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
+    ALTER TABLE vendors ADD CONSTRAINT vendors_criticality_check
+        CHECK (criticality IN ('', 'Low', 'Moderate', 'High', 'Critical'));
     """,
 ]
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from app import charts
+from app import knowledge as kb
 from app.db import (
     list_documents,
     list_questions,
@@ -20,7 +22,6 @@ from app.questionnaire_scoring import (
     score_review,
     suggested_response,
 )
-from app import knowledge as kb
 from app.workbook import write_scored_workbook
 from app.documents import DOC_TYPES_BY_ID
 from app.review import (
@@ -40,8 +41,9 @@ from app.review import (
     review_model,
     summarize,
 )
+from app.ui import page_chrome
 
-st.set_page_config(page_title="Document review — VRA-tool-SYLLC", layout="wide")
+page_chrome("Document review")
 st.title("Document review")
 st.caption(
     "Check the vendor's uploaded documents against the SYLLC security questionnaire "
@@ -56,9 +58,14 @@ if not vendors:
     st.stop()
 
 options = {f"{v['name']} (#{v['number']})": v for v in vendors}
-label = st.selectbox("Vendor", list(options.keys()))
+wanted = st.session_state.get("review_vendor_id")
+labels = list(options)
+default_index = next((i for i, label in enumerate(labels) if options[label]["id"] == wanted), 0)
+label = st.selectbox("Vendor", labels, index=default_index)
 vendor = options[label]
 vendor_id = vendor["id"]
+st.session_state["review_vendor_id"] = vendor_id
+st.page_link("pages/1_Vendors.py", label="Back to vendor directory", icon="🏢")
 
 questions = list_questions()
 doc_rows = list_documents(vendor_id)
@@ -229,6 +236,11 @@ with g2:
     st.write("**Score by control area**")
     st.dataframe(group_table(score["by_control_area"], "control area"), width="stretch",
                  hide_index=True, column_config={"score": pct_col})
+
+radar_cols = st.columns(2)
+for col, (_, figure) in zip(radar_cols, charts.compliance_figures(score)):
+    with col:
+        st.plotly_chart(figure, width="stretch", config={"displayModeBar": False})
 
 items = review_items(review, questions)
 with st.expander("Set responses"):

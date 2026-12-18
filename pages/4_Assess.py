@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import streamlit as st
 
+from app import charts
 from app.db import latest_review, list_documents, list_questions, list_vendors, save_assessment
 from app.questionnaire_scoring import fmt_pct, score_review
 from app.documents import evidence_gaps, required_doc_types
 from app.questionnaire import CONTROL_QUESTIONS, INHERENT_QUESTIONS, questions_by_id
 from app.scoring import score_assessment
-from app.ui import checklist_table, upload_form
+from app.ui import checklist_table, page_chrome, upload_form
 
-st.set_page_config(page_title="Assess — VRA-tool-SYLLC", layout="wide")
+page_chrome("Run assessment")
 st.title("Run assessment")
 
 vendors = list_vendors()
@@ -18,8 +19,13 @@ if not vendors:
     st.stop()
 
 options = {f"{v['name']} (#{v['number']})": v["id"] for v in vendors}
-label = st.selectbox("Vendor", list(options.keys()))
+wanted = st.session_state.get("assessment_vendor_id")
+labels = list(options)
+default_index = next((i for i, label in enumerate(labels) if options[label] == wanted), 0)
+label = st.selectbox("Vendor", labels, index=default_index)
 vendor_id = options[label]
+st.session_state["assessment_vendor_id"] = vendor_id
+st.page_link("pages/1_Vendors.py", label="Back to vendor directory", icon="🏢")
 
 answers = {}
 
@@ -106,5 +112,8 @@ if st.button("Score and save", type="primary"):
     c4.metric("Tier", scores["tier"])
     st.write(f"Reassess in **{scores['review_months']} months**.")
     st.info(scores["recommendation"])
-    st.write("Domain scores")
-    st.json(scores["domains"])
+    figures = charts.assessment_figures(answers)
+    cols = st.columns(len(figures))
+    for col, (_, figure) in zip(cols, figures):
+        with col:
+            st.plotly_chart(figure, width="stretch", config={"displayModeBar": False})

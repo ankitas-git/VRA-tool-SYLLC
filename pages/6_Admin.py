@@ -18,9 +18,10 @@ from app.db import (
 )
 from app.company_questionnaire import NIST_FUNCTIONS, STANDARD_WEIGHT
 from app.questionnaire_admin import CSV_COLUMNS, diff_questions
+from app.ui import page_chrome
 from app.workbook import WorkbookError, read_questionnaire
 
-st.set_page_config(page_title="Admin — VRA-tool-SYLLC", layout="wide")
+page_chrome("Admin")
 st.title("Admin: security questionnaire")
 st.caption(
     "The questionnaire the document review checks vendor evidence against. "

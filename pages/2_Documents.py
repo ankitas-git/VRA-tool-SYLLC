@@ -5,9 +5,9 @@ import streamlit as st
 
 from app.db import delete_document, latest_answers, list_documents, list_vendors, read_document
 from app.documents import DOC_TYPES_BY_ID, doc_status, required_doc_types, safe_filename
-from app.ui import STATUS_ICON, checklist_table, upload_form
+from app.ui import STATUS_ICON, checklist_table, page_chrome, upload_form
 
-st.set_page_config(page_title="Documents — VRA-tool-SYLLC", layout="wide")
+page_chrome("Documents")
 st.title("Security documents")
 st.caption("Request and collect the vendor's security evidence before scoring the assessment.")
 
@@ -17,8 +17,13 @@ if not vendors:
     st.stop()
 
 options = {f"{v['name']} (#{v['number']})": v["id"] for v in vendors}
-label = st.selectbox("Vendor", list(options.keys()))
+wanted = st.session_state.get("documents_vendor_id")
+labels = list(options)
+default_index = next((i for i, label in enumerate(labels) if options[label] == wanted), 0)
+label = st.selectbox("Vendor", labels, index=default_index)
 vendor_id = options[label]
+st.session_state["documents_vendor_id"] = vendor_id
+st.page_link("pages/1_Vendors.py", label="Back to vendor directory", icon="🏢")
 
 answers = latest_answers(vendor_id)
 required = required_doc_types(answers)

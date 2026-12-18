@@ -3,6 +3,7 @@
 !Home.py
 !app/
 !pages/
+!static/
 !.streamlit/config.toml
 !requirements.txt
 !requirements-lock.txt

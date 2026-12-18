@@ -26,6 +26,8 @@ from psycopg.rows import dict_row
 from psycopg.types.string import TextLoader
 from psycopg_pool import ConnectionPool
 
+from app.vendors import CRITICALITIES
+
 # Tables that hang off a vendor, in the order a vendor's footprint is reported.
 VENDOR_TABLES = ("documents", "document_reviews", "assessments")
 
@@ -120,17 +122,86 @@ def _insert_default_questions(conn: psycopg.Connection) -> None:
 # --- Vendors ------------------------------------------------------------------
 
 
-def add_vendor(name: str, category: str, owner: str, website: str = "", notes: str = "") -> int:
+def add_vendor(
+    name: str,
+    category: str,
+    owner: str,
+    website: str = "",
+    notes: str = "",
+    contact_name: str = "",
+    contact_email: str = "",
+    contact_phone: str = "",
+    criticality: str = "",
+    services_in_use: str = "",
+) -> int:
+    if criticality and criticality not in CRITICALITIES:
+        raise ValueError(f"Criticality must be one of {', '.join(CRITICALITIES)}.")
     with connect() as conn:
         row = conn.execute(
             """
-            INSERT INTO vendors (name, category, owner, website, notes)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO vendors (
+                name, category, owner, website, notes, contact_name, contact_email,
+                contact_phone, criticality, services_in_use
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (name.strip(), category.strip(), owner.strip(), website.strip(), notes.strip()),
+            (
+                name.strip(),
+                category.strip(),
+                owner.strip(),
+                website.strip(),
+                notes.strip(),
+                contact_name.strip(),
+                contact_email.strip(),
+                contact_phone.strip(),
+                criticality,
+                services_in_use.strip(),
+            ),
         ).fetchone()
         return int(row["id"])
+
+
+def update_vendor(
+    vendor_id: int,
+    name: str,
+    category: str,
+    owner: str,
+    website: str = "",
+    notes: str = "",
+    contact_name: str = "",
+    contact_email: str = "",
+    contact_phone: str = "",
+    criticality: str = "",
+    services_in_use: str = "",
+) -> None:
+    if criticality and criticality not in CRITICALITIES:
+        raise ValueError(f"Criticality must be one of {', '.join(CRITICALITIES)}.")
+    with connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE vendors
+            SET name = %s, category = %s, owner = %s, website = %s, notes = %s,
+                contact_name = %s, contact_email = %s, contact_phone = %s,
+                criticality = %s, services_in_use = %s, updated_at = now()
+            WHERE id = %s
+            RETURNING id
+            """,
+            (
+                name.strip(),
+                category.strip(),
+                owner.strip(),
+                website.strip(),
+                notes.strip(),
+                contact_name.strip(),
+                contact_email.strip(),
+                contact_phone.strip(),
+                criticality,
+                services_in_use.strip(),
+                vendor_id,
+            ),
+        ).fetchone()
+        if not row:
+            raise KeyError(vendor_id)
 
 
 def list_vendors() -> List[Dict[str, Any]]:
@@ -144,15 +215,25 @@ def list_vendors() -> List[Dict[str, Any]]:
                    ROW_NUMBER() OVER (ORDER BY v.id) AS number,
                    latest.tier AS latest_tier,
                    latest.residual AS latest_residual,
-                   latest.due_date AS next_review
+                   latest.inherent AS latest_inherent,
+                   latest.control AS latest_control,
+                   latest.due_date AS next_review,
+                   latest.created_at AS last_assessment_at,
+                   counts.assessments AS assessment_count,
+                   counts.documents AS document_count
             FROM vendors v
             LEFT JOIN LATERAL (
-                SELECT a.tier, a.residual, a.due_date
+                SELECT a.tier, a.residual, a.inherent, a.control, a.due_date, a.created_at
                 FROM assessments a
                 WHERE a.vendor_id = v.id AND a.status = 'completed'
                 ORDER BY a.id DESC
                 LIMIT 1
             ) latest ON true
+            LEFT JOIN LATERAL (
+                SELECT
+                    (SELECT COUNT(*) FROM assessments a WHERE a.vendor_id = v.id) AS assessments,
+                    (SELECT COUNT(*) FROM documents d WHERE d.vendor_id = v.id) AS documents
+            ) counts ON true
             ORDER BY lower(v.name), v.id
             """
         ).fetchall()
@@ -267,7 +348,8 @@ def portfolio_rows() -> List[Dict[str, Any]]:
     with connect() as conn:
         return conn.execute(
             """
-            SELECT v.name, v.category, v.owner, a.tier, a.residual, a.inherent,
+            SELECT v.name, v.category, v.owner, v.criticality, v.services_in_use,
+                   a.tier, a.residual, a.inherent,
                    a.control, a.due_date, a.created_at
             FROM vendors v
             JOIN LATERAL (

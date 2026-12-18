@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-#
-# Builds and pushes the app image from this machine. Same approach as rfp-filler
-# and golf-scheduler: no CI build, to save compute minutes on the free plan.
-# The cluster is arm64 and so is an Apple silicon laptop, so the build is native.
-#
-#   ./scripts/build-push.sh 0.1.0    tag an explicit version
-#   ./scripts/build-push.sh          use the current short sha
-#
+# Build and push from this Mac, since the cluster is arm64. No CI build on the free plan.
+# Usage: ./scripts/build-push.sh [tag]   (defaults to the current short sha)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

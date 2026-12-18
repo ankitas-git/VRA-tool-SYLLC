@@ -1,8 +1,9 @@
-"""Streamlit widgets shared across pages."""
+"""Streamlit widgets and shared page styling."""
 
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
@@ -19,7 +20,55 @@ from app.documents import (
     validate_upload,
 )
 
-STATUS_ICON = {"Current": "✅", "Expiring soon": "⚠️", "Expired": "❌", "Missing": "⬜"}
+ROOT = Path(__file__).resolve().parents[1]
+NAVY = "#113a69"
+_CSS = f"""
+<style>
+:root {{ --syllc-navy: {NAVY}; --syllc-blue: #3c78a8; --syllc-line: #dbe3ef; }}
+.stApp {{ background: #fbfcfe; }}
+section[data-testid="stSidebar"] {{ background: #f2f6fb; border-right: 1px solid var(--syllc-line); }}
+section[data-testid="stSidebar"] [data-testid="stSidebarNavLink"] {{
+    border-radius: 8px; margin: 2px 6px; color: #263445;
+}}
+section[data-testid="stSidebar"] [data-testid="stSidebarNavLink"]:hover {{
+    background: #e2ebf5; color: var(--syllc-navy);
+}}
+section[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] {{
+    background: #dce8f4; color: var(--syllc-navy); font-weight: 600;
+}}
+div[data-testid="stMetric"] {{
+    background: white; border: 1px solid var(--syllc-line); border-radius: 10px;
+    padding: 12px 14px; box-shadow: 0 1px 2px rgba(17,58,105,.04);
+}}
+div[data-testid="stMetricLabel"] p {{ color: #52657a; }}
+.stButton button[kind="primary"], .stDownloadButton button[kind="primary"] {{
+    background: var(--syllc-navy); border-color: var(--syllc-navy);
+}}
+.stButton button[kind="primary"]:hover, .stDownloadButton button[kind="primary"]:hover {{
+    background: #0d2d52; border-color: #0d2d52;
+}}
+[data-testid="stSidebarCollapseButton"] button svg,
+[data-testid="stExpandSidebarButton"] svg {{ display: none; }}
+[data-testid="stSidebarCollapseButton"] button::after,
+[data-testid="stExpandSidebarButton"]::after {{
+    content: "☰"; font-size: 1.35rem; color: var(--syllc-navy);
+}}
+</style>
+"""
+
+
+def page_chrome(title: str) -> None:
+    """Set page config, logo and the shared SYLLC styling. Call this first."""
+    st.set_page_config(
+        page_title=f"{title} — SYLLC VRA",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    st.logo(str(ROOT / "static" / "syllc-logo.png"), size="large")
+    st.markdown(_CSS, unsafe_allow_html=True)
+
+
+STATUS_ICON = {"Current": "✅", "Expiring soon": "⚠", "Expired": "❌", "Missing": "⬜"}
 
 
 def checklist_table(required: List[str], documents) -> List[dict]:
